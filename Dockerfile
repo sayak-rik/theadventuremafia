@@ -29,6 +29,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # tags, OG images and JSON-LD point at the production domain (not localhost).
 ARG NEXT_PUBLIC_SITE_URL=https://theadventuremafia.com
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+# The production VM has very little physical RAM; the type-checking worker
+# that `next build` spawns hits V8's default heap ceiling (~484MB, auto-sized
+# from detected memory) before it can use the swap space that's actually
+# available. Raise it explicitly.
+ENV NODE_OPTIONS=--max-old-space-size=3072
 RUN npm run build
 
 # ---- Runner (production) ----
