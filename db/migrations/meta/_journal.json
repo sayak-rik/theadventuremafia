@@ -50,6 +50,13 @@
       "when": 1735689600006,
       "tag": "007_tours_cars_sikkim",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1735689600007,
+      "tag": "008_homestays_hotels",
+      "breakpoints": true
     }
   ]
 }
