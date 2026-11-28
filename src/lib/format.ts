@@ -4,7 +4,7 @@ export const DIFFICULTY_LABEL: Record<string, string> = { easy: "Easy", moderate
 export const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 
 /** "3 left on Sat, 18 Oct" style phrases. */
-export const leftPhrase = (n: number, noun: "vehicle" | "seat") => `${n} ${noun}${n === 1 ? "" : "s"} left`;
+export const leftPhrase = (n: number, noun: "vehicle" | "seat" | "room") => `${n} ${noun}${n === 1 ? "" : "s"} left`;
 
 export function shortDate(iso: string): string {
   return formatPretty(iso).replace(/,\s\d{4}$/, "");

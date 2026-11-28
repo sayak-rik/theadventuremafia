@@ -2,7 +2,8 @@ import { z } from "zod";
 import { email, phone, password, personName, slug, optionalText, otpCode, upiVpa } from "./common";
 
 export const signupSchema = z.object({
-  businessName: z.string().trim().min(2, "Enter your business name").max(80),
+  /** Optional: a single owner-operator (one bike, one car) can list under their own name instead of inventing a business name. */
+  businessName: optionalText(80),
   ownerName: personName,
   email,
   phone,

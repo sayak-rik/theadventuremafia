@@ -30,6 +30,9 @@ function chips(l: ListingCardData): string[] {
       l.originRegionName && l.destinationRegionName ? `${l.originRegionName} → ${l.destinationRegionName}` : null,
     ].filter(Boolean) as string[];
   }
+  if (l.bookingModel === "stay") {
+    return [l.starRating ? `${l.starRating}★` : null].filter(Boolean) as string[];
+  }
   return [
     l.durationHours ? `${l.durationHours} hr${l.durationHours === 1 ? "" : "s"}` : null,
     l.rapidsGrade ? `Grade ${ROMAN[l.rapidsGrade]}` : null,
@@ -40,11 +43,12 @@ function chips(l: ListingCardData): string[] {
 
 const CATEGORY_ICON: Record<string, string> = {
   "bike-rental": "bike", "scooty-rental": "scooter", rafting: "waves", paragliding: "wind", "guided-tours": "map", "car-hire": "car",
+  homestay: "bed", hotel: "hotel",
 };
 
 export function ListingCard({ l, availability, priority = false, href }: { l: ListingCardData; availability?: CardAvailability; priority?: boolean; href?: string }) {
-  const unit = l.bookingModel === "rental_day" ? "a day" : l.bookingModel === "route_trip" ? "a vehicle" : "a person";
-  const noun = l.bookingModel === "rental_day" || l.bookingModel === "route_trip" ? "vehicle" : "seat";
+  const unit = l.bookingModel === "rental_day" ? "a day" : l.bookingModel === "route_trip" ? "a vehicle" : l.bookingModel === "stay" ? "a night" : "a person";
+  const noun = l.bookingModel === "rental_day" || l.bookingModel === "route_trip" ? "vehicle" : l.bookingModel === "stay" ? "room" : "seat";
   const soldOut = availability && availability.available <= 0;
   return (
     <Link
@@ -92,7 +96,7 @@ export function ListingCard({ l, availability, priority = false, href }: { l: Li
             <div>
               <p className="whitespace-nowrap text-xl font-bold tabular-nums text-navy">{formatINR(l.unitPrice)}<span className="ml-1 text-sm font-medium text-navy/60">{unit}</span></p>
               <p className="text-[13px] text-navy/60">
-                Pay {l.advanceType === "percent" ? `${l.advanceValue}%` : formatINR(l.advanceValue)} now, rest at the {l.bookingModel === "rental_day" ? "shop" : l.bookingModel === "route_trip" ? "pickup" : "start"}
+                Pay {l.advanceType === "percent" ? `${l.advanceValue}%` : formatINR(l.advanceValue)} now, rest at {l.bookingModel === "rental_day" ? "the shop" : l.bookingModel === "route_trip" ? "pickup" : l.bookingModel === "stay" ? "check-in" : "the start"}
               </p>
             </div>
             {availability && (

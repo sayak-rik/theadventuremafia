@@ -37,6 +37,8 @@ async function uniqueCompanySlug(client: PoolClient, name: string): Promise<stri
 export async function registerOperator(input: SignupInput): Promise<{ companyUserId: number; companyId: number; otp: string }> {
   const otp = generateOtp();
   const passwordHash = await hashPassword(input.password);
+  // A single owner-operator can skip inventing a business name — list under their own name instead.
+  const companyName = input.businessName ?? input.ownerName;
 
   return withTx(async (client) => {
     const existing = await client.query<{ id: number; company_id: number; email_verified: boolean }>(
@@ -64,16 +66,16 @@ export async function registerOperator(input: SignupInput): Promise<{ companyUse
       );
       await client.query(
         `UPDATE companies SET name = $2, contact_phone = $3, contact_email = $4, address = $5, company_type = $6 WHERE id = $1 AND status = 'pending'`,
-        [prior.company_id, input.businessName, input.phone, input.email, input.address ?? null, input.companyType],
+        [prior.company_id, companyName, input.phone, input.email, input.address ?? null, input.companyType],
       );
       return { companyUserId: prior.id, companyId: prior.company_id, otp };
     }
 
-    const slug = await uniqueCompanySlug(client, input.businessName);
+    const slug = await uniqueCompanySlug(client, companyName);
     const company = await client.query<{ id: number }>(
       `INSERT INTO companies (slug, name, contact_email, contact_phone, whatsapp_number, address, status, terms_accepted_at, terms_version, company_type)
        VALUES ($1,$2,$3,$4,$4,$5,'pending',now(),$6,$7) RETURNING id`,
-      [slug, input.businessName, input.email, input.phone, input.address ?? null, PARTNER_TERMS_VERSION, input.companyType],
+      [slug, companyName, input.email, input.phone, input.address ?? null, PARTNER_TERMS_VERSION, input.companyType],
     );
     const companyId = company.rows[0].id;
     const user = await client.query<{ id: number }>(

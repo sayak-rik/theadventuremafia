@@ -20,6 +20,10 @@ export const createBookingSchema = z.object({
   waiverAccepted: z.boolean().optional(),
   /** Rentals: the rider confirms they'll bring an original licence. */
   hasLicence: z.boolean().optional(),
+  /** Stays: which room type, the check-out date (date above is check-in), and total guests. */
+  roomTypeId: z.number().int().positive().nullish(),
+  checkOutDate: isoDate.nullish(),
+  guestsCount: z.number().int().min(1).max(200).nullish(),
   /** Honeypot. */
   website: z.string().max(200).optional(),
 });
@@ -56,6 +60,9 @@ export const walkInSchema = z.object({
   name: personName,
   phone,
   note: z.string().trim().max(300).optional(),
+  roomTypeId: z.number().int().positive().nullish(),
+  checkOutDate: isoDate.nullish(),
+  guestsCount: z.number().int().min(1).max(200).nullish(),
 });
 export type WalkInInput = z.infer<typeof walkInSchema>;
 

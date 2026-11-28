@@ -37,7 +37,7 @@ export function ListingFacts({ detail, regionName, categoryName }: { detail: Lis
         <Row label="Place" value={regionName} />
         <Row label="Description" value={<span className="whitespace-pre-line">{f.description}</span>} />
         <Row label="Meeting / pickup" value={f.meetingPoint} />
-        <Row label={f.kind === "rental_day" ? "Price per day" : "Price per person"} value={<span className="tabular-nums">{formatINR(f.unitPrice)}</span>} />
+        <Row label={f.kind === "rental_day" ? "Price per day" : f.kind === "stay" ? "From, per night" : "Price per person"} value={<span className="tabular-nums">{formatINR(f.unitPrice)}</span>} />
         <Row label="Advance" value={f.advanceType === "percent" ? `${f.advanceValue}% of the total` : `${formatINR(f.advanceValue)} fixed`} />
         <Row label="Same-day notice" value={`${f.minNoticeHours} hours`} />
 
@@ -141,6 +141,31 @@ export function ListingFacts({ detail, regionName, categoryName }: { detail: Lis
             <Row label="Luggage" value={f.luggageNote} />
             <Row label="Registration" value={f.registrationNumber} />
             <Row label="RC expiry" value={f.rcExpiry} />
+          </>
+        )}
+
+        {f.kind === "stay" && (
+          <>
+            <Row label="Star rating" value={f.starRating ? `${f.starRating} stars` : null} />
+            <Row label="Check-in / check-out" value={`${f.checkInTime} / ${f.checkOutTime}`} />
+            <Row label="Minimum nights" value={f.minNights} />
+            <Row label="Meals" value={f.mealPlan === "none" ? "Room only" : f.mealPlan} />
+            <Row label="Extra person" value={f.extraPersonCharge ? `${formatINR(f.extraPersonCharge)} per night` : null} />
+            <Row label="Pets" value={f.petFriendly ? "Allowed" : "Not allowed"} />
+            <Row label="Parking" value={f.parkingAvailable ? "Available" : null} />
+            <Row label="Amenities" value={list(f.amenities)} />
+            <Row
+              label="Room types"
+              value={
+                <ul className="space-y-1">
+                  {f.roomTypes.map((r) => (
+                    <li key={r.name} className="tabular-nums">
+                      {r.name}{r.bedType ? ` (${r.bedType})` : ""}: {formatINR(r.pricePerNight)}/night, sleeps {r.maxOccupancy}, {r.roomsTotal} room{r.roomsTotal === 1 ? "" : "s"}
+                    </li>
+                  ))}
+                </ul>
+              }
+            />
           </>
         )}
 

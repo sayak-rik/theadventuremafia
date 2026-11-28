@@ -9,7 +9,7 @@ import { getPublicAvailability } from "../booking/public";
 
 const LIVE = `l.status = 'published' AND c.status = 'approved'`;
 
-export type BookingModel = "rental_day" | "session" | "departure" | "route_trip";
+export type BookingModel = "rental_day" | "session" | "departure" | "route_trip" | "stay";
 
 export type ListingCardData = {
   id: number; slug: string; title: string; companySlug: string; companyName: string; companyVerified: boolean;
@@ -21,6 +21,7 @@ export type ListingCardData = {
   durationHours: number | null; difficulty: string | null; rapidsGrade: number | null; flightMinutes: number | null; slotTimes: string[];
   durationDays: number | null; durationNights: number | null;
   vehicleType: string | null; seats: number | null; originRegionName: string | null; destinationRegionName: string | null;
+  starRating: number | null;
 };
 
 const CARD_SELECT = `
@@ -32,6 +33,7 @@ const CARD_SELECT = `
          l.duration_hours, l.difficulty, sd.rapids_grade, sd.flight_minutes,
          l.duration_days, l.duration_nights,
          vd.vehicle_type, vd.seats, origin_r.name AS origin_region_name, dest_r.name AS destination_region_name,
+         std.star_rating,
          ARRAY(SELECT to_char(t.slot_time, 'HH24:MI') FROM listing_slot_templates t WHERE t.listing_id = l.id AND t.is_active ORDER BY t.slot_time) AS slot_times
     FROM adventure_listings l
     JOIN companies c ON c.id = l.company_id
@@ -42,6 +44,7 @@ const CARD_SELECT = `
     LEFT JOIN listing_vehicle_details vd ON vd.listing_id = l.id
     LEFT JOIN regions origin_r ON origin_r.id = vd.origin_region_id
     LEFT JOIN regions dest_r ON dest_r.id = vd.destination_region_id
+    LEFT JOIN listing_stay_details std ON std.listing_id = l.id
     LEFT JOIN LATERAL (SELECT thumb_url, url, width, height FROM listing_images i WHERE i.listing_id = l.id AND i.media_type = 'photo' ORDER BY i.sort_order, i.id LIMIT 1) img ON TRUE`;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -59,6 +62,7 @@ const toCard = (r: Record<string, any>): ListingCardData => ({
   rapidsGrade: r.rapids_grade, flightMinutes: r.flight_minutes, slotTimes: r.slot_times ?? [],
   durationDays: r.duration_days, durationNights: r.duration_nights,
   vehicleType: r.vehicle_type, seats: r.seats, originRegionName: r.origin_region_name, destinationRegionName: r.destination_region_name,
+  starRating: r.star_rating,
 });
 
 export async function queryPublished(
@@ -126,6 +130,11 @@ export type ListingDetailData = ListingCardData & {
   session: { minWeightKg: number | null; maxWeightKg: number | null; maxAge: number | null; swimRequired: boolean; certification: string | null; equipmentNotes: string | null; waiverRequired: boolean; stretchName: string | null; distanceKm: number | null; takeoffAltitudeM: number | null } | null;
   tour: { tripType: string; endRegionName: string | null; itinerary: { day: number; title: string; description?: string }[]; highlights: string[]; accommodationType: string | null; mealPlan: string | null; transportIncluded: boolean; maxAltitudeM: number | null; docsRequired: string[] } | null;
   vehicle: { ac: boolean; luggageNote: string | null; oneWay: boolean; pickupTime: string | null; originRegionSlug: string | null; destinationRegionSlug: string | null } | null;
+  stay: {
+    starRating: number | null; checkInTime: string | null; checkOutTime: string | null; minNights: number; mealPlan: string;
+    extraPersonCharge: number | null; petFriendly: boolean; parkingAvailable: boolean; amenities: string[];
+    roomTypes: { id: number; name: string; bedType: string | null; maxOccupancy: number; pricePerNight: number; roomsTotal: number; extraBedPrice: number | null; sizeSqft: number | null; amenities: string[] }[];
+  } | null;
   images: { url: string; thumbUrl: string | null; width: number | null; height: number | null; mediaType: "photo" | "video"; posterUrl: string | null }[];
   company: CompanyPublic;
   moreFromCompany: ListingCardData[];
@@ -141,6 +150,8 @@ export async function queryListingDetail(companySlug: string, listingSlug: strin
          sd.min_weight_kg, sd.max_weight_kg, sd.max_age, sd.swim_required, sd.certification, sd.equipment_notes, sd.waiver_required, sd.stretch_name, sd.distance_km, sd.takeoff_altitude_m,
          td.trip_type, end_r.name AS end_region_name, td.itinerary, td.highlights, td.accommodation_type, td.meal_plan, td.transport_included, td.max_altitude_m, td.docs_required AS tour_docs_required,
          vd.ac AS vehicle_ac, vd.luggage_note, vd.one_way, to_char(vd.pickup_time, 'HH24:MI') AS vehicle_pickup_time, origin_r.slug AS origin_region_slug, dest_r.slug AS destination_region_slug,
+         to_char(std.check_in_time, 'HH24:MI') AS check_in_time, to_char(std.check_out_time, 'HH24:MI') AS check_out_time, std.min_nights,
+         std.meal_plan AS stay_meal_plan, std.extra_person_charge, std.pet_friendly, std.parking_available, std.amenities AS stay_amenities,
          l.duration_hours,`)}
          LEFT JOIN listing_tour_details td ON td.listing_id = l.id
          LEFT JOIN regions end_r ON end_r.id = td.end_region_id
@@ -149,9 +160,13 @@ export async function queryListingDetail(companySlug: string, listingSlug: strin
   );
   const r = res.rows[0];
   if (!r) return null;
-  const [imgs, more] = await Promise.all([
+  const [imgs, more, roomTypes] = await Promise.all([
     pool.query(`SELECT url, thumb_url, width, height, media_type, poster_url FROM listing_images WHERE listing_id = $1 ORDER BY sort_order, id`, [r.id]),
     pool.query(`${CARD_SELECT} WHERE ${LIVE} AND c.id = $1 AND l.id <> $2 ORDER BY l.published_at DESC NULLS LAST LIMIT 4`, [r.company_id, r.id]),
+    r.booking_model === "stay"
+      ? pool.query(`SELECT id, name, bed_type, max_occupancy, price_per_night, rooms_total, extra_bed_price, size_sqft, amenities
+                      FROM listing_room_types WHERE listing_id = $1 AND is_active ORDER BY sort_order, id`, [r.id])
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
   ]);
   return {
     ...toCard(r),
@@ -172,6 +187,14 @@ export async function queryListingDetail(companySlug: string, listingSlug: strin
     vehicle: r.booking_model === "route_trip" ? {
       ac: r.vehicle_ac ?? true, luggageNote: r.luggage_note, oneWay: r.one_way ?? true, pickupTime: r.vehicle_pickup_time,
       originRegionSlug: r.origin_region_slug, destinationRegionSlug: r.destination_region_slug } : null,
+    stay: r.booking_model === "stay" ? {
+      starRating: r.star_rating, checkInTime: r.check_in_time, checkOutTime: r.check_out_time, minNights: r.min_nights ?? 1,
+      mealPlan: r.stay_meal_plan ?? "none", extraPersonCharge: r.extra_person_charge, petFriendly: r.pet_friendly ?? false,
+      parkingAvailable: r.parking_available ?? false, amenities: r.stay_amenities ?? [],
+      roomTypes: roomTypes.rows.map((rt) => ({
+        id: rt.id, name: rt.name, bedType: rt.bed_type, maxOccupancy: rt.max_occupancy, pricePerNight: rt.price_per_night,
+        roomsTotal: rt.rooms_total, extraBedPrice: rt.extra_bed_price, sizeSqft: rt.size_sqft, amenities: rt.amenities ?? [],
+      })) } : null,
     images: imgs.rows.map((i) => ({ url: i.url, thumbUrl: i.thumb_url, width: i.width, height: i.height, mediaType: i.media_type, posterUrl: i.poster_url })),
     company: {
       id: r.company_id, slug: r.company_slug, name: r.company_name, description: r.company_description, verified: r.is_verified, phone: r.contact_phone,

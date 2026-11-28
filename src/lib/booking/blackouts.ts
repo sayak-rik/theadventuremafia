@@ -42,6 +42,7 @@ export async function addBlackout(companyId: number, listingId: number, input: B
     if (!l.rows[0]) throw new HttpError(404, "Listing not found.");
     const slot = input.slotTime ?? null;
     if (slot && l.rows[0].booking_model !== "session") throw new HttpError(422, "Only trips with time slots can block a single slot.");
+    if (input.unitsBlocked && l.rows[0].booking_model === "stay") throw new HttpError(422, "Stays can only be closed completely — manage room counts per room type instead.");
 
     const ins = await client.query<{ id: number }>(
       `INSERT INTO listing_blackouts (listing_id, date_from, date_to, slot_time, units_blocked, reason, created_by)

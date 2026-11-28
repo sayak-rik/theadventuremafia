@@ -84,8 +84,9 @@ export function BookingStatusView({ initial, token, qrSvg, upiUri }: { initial: 
     catch (err) { setError(err instanceof ApiError ? err.message : "Couldn't cancel."); setBusy(false); }
   }
 
-  const what = `${b.quantity} ${b.bookingModel === "rental_day" ? "×" : b.quantity === 1 ? "person:" : "people:"} ${b.title}`;
-  const when = `${shortDate(b.date)}${b.slotTime ? `, ${clock12(b.slotTime)}` : b.pickupTime ? `, pick up from ${clock12(b.pickupTime)}` : ""}`;
+  const isStay = b.bookingModel === "stay";
+  const what = `${b.quantity} ${isStay ? (b.quantity === 1 ? "room:" : "rooms:") : b.bookingModel === "rental_day" ? "×" : b.quantity === 1 ? "person:" : "people:"} ${b.title}`;
+  const when = isStay ? `${shortDate(b.date)} – ${shortDate(b.endDate)}` : `${shortDate(b.date)}${b.slotTime ? `, ${clock12(b.slotTime)}` : b.pickupTime ? `, pick up from ${clock12(b.pickupTime)}` : ""}`;
   const wa = whatsappLink(b.companyWhatsapp ?? b.companyPhone, `Hi, about my booking ${b.code} for ${b.title} on ${shortDate(b.date)}`);
 
   return (
@@ -125,7 +126,7 @@ export function BookingStatusView({ initial, token, qrSvg, upiUri }: { initial: 
             ["What", what], ["When", when], ["Name", b.customerName],
             ["Total", <span key="t" className="tabular-nums">{formatINR(b.total)}</span>],
             [advanceLabel(b), <span key="a" className="font-semibold tabular-nums">{formatINR(b.advance)}</span>],
-            [b.bookingModel === "rental_day" ? "Balance at the shop" : "Balance at the start", <span key="b" className="tabular-nums">{formatINR(b.balance)}</span>],
+            [b.bookingModel === "rental_day" ? "Balance at the shop" : isStay ? "Balance at check-in" : "Balance at the start", <span key="b" className="tabular-nums">{formatINR(b.balance)}</span>],
             ...(b.deposit > 0 ? [["Refundable deposit (in person)", <span key="d" className="tabular-nums">{formatINR(b.deposit)}</span>]] : []),
           ].map(([k, v]) => (
             <div key={String(k)} className="grid gap-0.5 py-2.5 sm:grid-cols-[13rem_1fr] sm:gap-4"><dt className="text-navy/60">{k}</dt><dd className="text-navy">{v}</dd></div>

@@ -1,6 +1,6 @@
 import { query } from "./db";
 
-export type CategoryOption = { slug: string; name: string; bookingModel: "rental_day" | "session" | "departure" | "route_trip" | "enquiry"; icon: string | null };
+export type CategoryOption = { slug: string; name: string; bookingModel: "rental_day" | "session" | "departure" | "route_trip" | "stay" | "enquiry"; icon: string | null };
 export type RegionOption = { slug: string; name: string };
 
 // Fallbacks keep the sign-up form usable when the database is unreachable
@@ -10,6 +10,8 @@ const FALLBACK_CATEGORIES: CategoryOption[] = [
   { slug: "scooty-rental", name: "Scooty Rentals", bookingModel: "rental_day", icon: "scooter" },
   { slug: "rafting", name: "River Rafting", bookingModel: "session", icon: "waves" },
   { slug: "paragliding", name: "Paragliding", bookingModel: "session", icon: "wind" },
+  { slug: "homestay", name: "Homestays", bookingModel: "stay", icon: "bed" },
+  { slug: "hotel", name: "Hotels", bookingModel: "stay", icon: "hotel" },
 ];
 const FALLBACK_REGIONS: RegionOption[] = [{ slug: "pelling", name: "Pelling" }];
 

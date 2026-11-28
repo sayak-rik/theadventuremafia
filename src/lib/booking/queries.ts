@@ -6,9 +6,9 @@ import { expireLapsedHolds, type BookingStatus } from "./transitions";
 export type PayTo = { payeeName: string; upiVpa: string | null; upiNumber: string | null; qrImageUrl: string | null };
 
 export type PublicBooking = {
-  code: string; status: BookingStatus; title: string; bookingModel: "rental_day" | "session";
+  code: string; status: BookingStatus; title: string; bookingModel: "rental_day" | "session" | "departure" | "route_trip" | "stay";
   companyName: string; companySlug: string; companyPhone: string; companyWhatsapp: string | null; listingSlug: string;
-  customerName: string; date: string; slotTime: string | null; quantity: number;
+  customerName: string; date: string; endDate: string; slotTime: string | null; quantity: number;
   unitPrice: number; total: number; advance: number; balance: number; deposit: number;
   holdExpiresAt: string | null; cancellationPolicy: string | null; meetingPoint: string | null; mapsUrl: string | null;
   docsRequired: string[]; pickupTime: string | null; returnByTime: string | null;
@@ -22,7 +22,7 @@ export async function getBookingForCustomer(token: string): Promise<PublicBookin
   await pool.query(`UPDATE listing_bookings SET status = 'expired', updated_at = now() WHERE token = $1 AND status = 'pending_payment' AND hold_expires_at < now()`, [token]);
   const res = await pool.query(
     `SELECT b.code, b.status, b.title_snapshot, ac.booking_model, c.name AS company_name, c.slug AS company_slug, c.contact_phone, c.whatsapp_number,
-            l.slug AS listing_slug, b.customer_name, to_char(b.start_date, 'YYYY-MM-DD') AS date, to_char(b.slot_time, 'HH24:MI') AS slot_time,
+            l.slug AS listing_slug, b.customer_name, to_char(b.start_date, 'YYYY-MM-DD') AS date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date, to_char(b.slot_time, 'HH24:MI') AS slot_time,
             b.quantity, b.unit_price, b.total_amount, b.advance_amount, b.balance_due, b.deposit_amount, b.hold_expires_at, b.policy_snapshot,
             l.meeting_point, c.maps_url, rd.docs_required, to_char(rd.pickup_time, 'HH24:MI') AS pickup_time, to_char(rd.return_by_time, 'HH24:MI') AS return_by_time,
             b.pay_to_snapshot, b.payment_ref, b.refund_status, b.cancel_reason, b.created_at
@@ -39,7 +39,7 @@ export async function getBookingForCustomer(token: string): Promise<PublicBookin
   const showPay = r.status === "pending_payment" || r.status === "payment_submitted";
   return {
     code: r.code, status: r.status, title: r.title_snapshot, bookingModel: r.booking_model, companyName: r.company_name, companySlug: r.company_slug,
-    companyPhone: r.contact_phone, companyWhatsapp: r.whatsapp_number, listingSlug: r.listing_slug, customerName: r.customer_name, date: r.date,
+    companyPhone: r.contact_phone, companyWhatsapp: r.whatsapp_number, listingSlug: r.listing_slug, customerName: r.customer_name, date: r.date, endDate: r.end_date,
     slotTime: r.slot_time, quantity: r.quantity, unitPrice: r.unit_price, total: r.total_amount, advance: r.advance_amount, balance: r.balance_due,
     deposit: r.deposit_amount, holdExpiresAt: r.hold_expires_at ? new Date(r.hold_expires_at).toISOString() : null, cancellationPolicy: r.policy_snapshot,
     meetingPoint: r.meeting_point, mapsUrl: r.maps_url, docsRequired: r.docs_required ?? [], pickupTime: r.pickup_time, returnByTime: r.return_by_time,
@@ -49,8 +49,9 @@ export async function getBookingForCustomer(token: string): Promise<PublicBookin
 }
 
 export type OperatorBookingRow = {
-  id: number; listingId: number; code: string; status: BookingStatus; source: string; title: string; bookingModel: "rental_day" | "session";
-  customerName: string; customerPhone: string; customerEmail: string | null; date: string; slotTime: string | null; quantity: number;
+  id: number; listingId: number; code: string; status: BookingStatus; source: string; title: string;
+  bookingModel: "rental_day" | "session" | "departure" | "route_trip" | "stay";
+  customerName: string; customerPhone: string; customerEmail: string | null; date: string; endDate: string; slotTime: string | null; quantity: number;
   total: number; advance: number; balance: number; deposit: number; paymentRef: string | null; payerName: string | null;
   holdExpiresAt: string | null; participants: { name: string; age: number; weightKg: number }[] | null; refundStatus: string;
   assignedVehicleReg: string | null; opsNote: string | null; cancelReason: string | null; createdAt: string; paymentSubmittedAt: string | null;
@@ -59,14 +60,14 @@ export type OperatorBookingRow = {
 export type BookingTab = "action" | "upcoming" | "past";
 
 const BASE = `SELECT b.id, b.listing_id, b.code, b.status, b.source, b.title_snapshot, ac.booking_model, b.customer_name, b.customer_phone, b.customer_email,
-    to_char(b.start_date, 'YYYY-MM-DD') AS date, to_char(b.slot_time, 'HH24:MI') AS slot_time, b.quantity, b.total_amount, b.advance_amount,
+    to_char(b.start_date, 'YYYY-MM-DD') AS date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date, to_char(b.slot_time, 'HH24:MI') AS slot_time, b.quantity, b.total_amount, b.advance_amount,
     b.balance_due, b.deposit_amount, b.payment_ref, b.payer_name, b.hold_expires_at, b.participants, b.refund_status, b.assigned_vehicle_reg,
     b.ops_note, b.cancel_reason, b.created_at, b.payment_submitted_at
   FROM listing_bookings b JOIN adventure_listings l ON l.id = b.listing_id JOIN adventure_categories ac ON ac.id = l.category_id`;
 
 const mapRow = (r: Record<string, any>): OperatorBookingRow => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
   id: r.id, listingId: r.listing_id, code: r.code, status: r.status, source: r.source, title: r.title_snapshot, bookingModel: r.booking_model,
-  customerName: r.customer_name, customerPhone: r.customer_phone, customerEmail: r.customer_email, date: r.date, slotTime: r.slot_time,
+  customerName: r.customer_name, customerPhone: r.customer_phone, customerEmail: r.customer_email, date: r.date, endDate: r.end_date, slotTime: r.slot_time,
   quantity: r.quantity, total: r.total_amount, advance: r.advance_amount, balance: r.balance_due, deposit: r.deposit_amount,
   paymentRef: r.payment_ref, payerName: r.payer_name, holdExpiresAt: r.hold_expires_at ? new Date(r.hold_expires_at).toISOString() : null,
   participants: r.participants, refundStatus: r.refund_status, assignedVehicleReg: r.assigned_vehicle_reg, opsNote: r.ops_note,

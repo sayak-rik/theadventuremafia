@@ -114,6 +114,55 @@ export async function peakFutureHeld(q: Queryable, listingId: number, today: str
   return res.rows[0].peak;
 }
 
+export type RoomNightAvailability = { date: string; capacity: number; blocked: number; held: number; available: number };
+
+/**
+ * Stay availability for one room type. Nights are the half-open range
+ * [from, toExclusive) — checkout-exclusive, so a guest leaving the morning
+ * of `toExclusive` doesn't block that same night for someone else. This is
+ * deliberately separate from getAvailability: rentals/sessions treat
+ * start_date..end_date as fully inclusive (the vehicle/seat is held all of
+ * end_date too), which is the wrong semantics for a hotel checkout.
+ */
+export async function getRoomAvailability(
+  q: Queryable,
+  listingId: number,
+  roomTypeId: number,
+  from: string,
+  toExclusive: string,
+): Promise<RoomNightAvailability[]> {
+  const res = await q.query<{ night: string; capacity: number; blocked: number; held: number }>(
+    `WITH nights AS (
+       SELECT d::date AS night FROM generate_series($3::date, $4::date - 1, '1 day') AS d
+     )
+     SELECT to_char(n.night, 'YYYY-MM-DD') AS night, rt.rooms_total AS capacity,
+            CASE WHEN EXISTS (SELECT 1 FROM listing_blackouts x WHERE x.listing_id = $1 AND n.night BETWEEN x.date_from AND x.date_to)
+                 THEN rt.rooms_total ELSE 0 END::int AS blocked,
+            COALESCE((SELECT SUM(b.quantity) FROM listing_bookings b
+                       WHERE b.room_type_id = $2 AND n.night >= b.start_date AND n.night < b.end_date AND ${HOLDING_SQL}), 0)::int AS held
+       FROM nights n JOIN listing_room_types rt ON rt.id = $2 AND rt.listing_id = $1
+      ORDER BY n.night`,
+    [listingId, roomTypeId, from, toExclusive],
+  );
+  return res.rows.map((r) => ({
+    date: r.night, capacity: r.capacity, blocked: r.blocked, held: r.held, available: Math.max(0, r.capacity - r.blocked - r.held),
+  }));
+}
+
+/** Highest number of rooms already held on any future night, for one room type (capacity edits / removal safety). */
+export async function peakRoomFutureHeld(q: Queryable, roomTypeId: number, today: string): Promise<number> {
+  const res = await q.query<{ peak: number }>(
+    `SELECT COALESCE(MAX(s), 0)::int AS peak FROM (
+       SELECT SUM(b.quantity) AS s
+         FROM listing_bookings b
+         CROSS JOIN LATERAL generate_series(GREATEST(b.start_date, $2::date), b.end_date - 1, '1 day') AS d(night)
+        WHERE b.room_type_id = $1 AND b.end_date > $2::date AND ${HOLDING_SQL}
+        GROUP BY d.night) x`,
+    [roomTypeId, today],
+  );
+  return res.rows[0].peak;
+}
+
 /** Does any future holding booking use this slot time? (blocks deleting a slot) */
 export async function slotHasFutureBookings(q: Queryable, listingId: number, today: string, slotTime: string): Promise<boolean> {
   const res = await q.query(

@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS adventure_categories (
   is_active  BOOLEAN     NOT NULL DEFAULT TRUE,
   -- Which booking mechanics this category uses.
   booking_model TEXT     NOT NULL DEFAULT 'enquiry'
-                 CONSTRAINT adventure_categories_booking_model_check CHECK (booking_model IN ('rental_day', 'session', 'departure', 'route_trip', 'enquiry'))
+                 CONSTRAINT adventure_categories_booking_model_check CHECK (booking_model IN ('rental_day', 'session', 'departure', 'route_trip', 'stay', 'enquiry'))
 );
 
 CREATE TABLE IF NOT EXISTS regions (
@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS adventure_listings (
   unit_price            INTEGER,                                    -- per person, or per unit per day for rentals
   currency              TEXT        NOT NULL DEFAULT 'INR',
   pricing_type          TEXT        NOT NULL DEFAULT 'per_person'
-                        CONSTRAINT adventure_listings_pricing_type_check CHECK (pricing_type IN ('per_person', 'per_group', 'per_vehicle', 'per_unit_day')),
+                        CONSTRAINT adventure_listings_pricing_type_check CHECK (pricing_type IN ('per_person', 'per_group', 'per_vehicle', 'per_unit_day', 'per_night')),
   advance_type          TEXT        NOT NULL DEFAULT 'percent'
                         CONSTRAINT adventure_listings_advance_type_check CHECK (advance_type IN ('percent', 'flat')),
   advance_value         INTEGER     NOT NULL DEFAULT 30
@@ -508,6 +508,43 @@ CREATE TABLE IF NOT EXISTS listing_vehicle_details (
 );
 CREATE INDEX IF NOT EXISTS idx_listing_vehicle_route ON listing_vehicle_details(origin_region_id, destination_region_id);
 
+-- ===========================================================================
+-- Homestays & hotels (mirrors migration 008). A listing is a property; one
+-- or more room types hold the real inventory, each independently priced and
+-- counted (same idea as bike_models, scoped to one property).
+-- ===========================================================================
+CREATE TABLE IF NOT EXISTS listing_stay_details (
+  listing_id         INTEGER  PRIMARY KEY REFERENCES adventure_listings(id) ON DELETE CASCADE,
+  star_rating        SMALLINT CHECK (star_rating BETWEEN 1 AND 5),
+  check_in_time      TIME     NOT NULL DEFAULT '12:00',
+  check_out_time     TIME     NOT NULL DEFAULT '11:00',
+  min_nights         INTEGER  NOT NULL DEFAULT 1 CHECK (min_nights >= 1),
+  meal_plan          TEXT     NOT NULL DEFAULT 'none'
+                     CHECK (meal_plan IN ('none', 'breakfast', 'breakfast_dinner', 'all_meals')),
+  extra_person_charge INTEGER CHECK (extra_person_charge IS NULL OR extra_person_charge >= 0),
+  pet_friendly       BOOLEAN  NOT NULL DEFAULT FALSE,
+  parking_available  BOOLEAN  NOT NULL DEFAULT FALSE,
+  amenities          TEXT[]   NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS listing_room_types (
+  id               SERIAL      PRIMARY KEY,
+  listing_id       INTEGER     NOT NULL REFERENCES adventure_listings(id) ON DELETE CASCADE,
+  name             TEXT        NOT NULL,
+  bed_type         TEXT,
+  max_occupancy    INTEGER     NOT NULL CHECK (max_occupancy >= 1),
+  price_per_night  INTEGER     NOT NULL CHECK (price_per_night >= 1),
+  rooms_total      INTEGER     NOT NULL CHECK (rooms_total >= 1),
+  extra_bed_price  INTEGER     CHECK (extra_bed_price IS NULL OR extra_bed_price >= 0),
+  size_sqft        INTEGER     CHECK (size_sqft IS NULL OR size_sqft >= 1),
+  amenities        TEXT[]      NOT NULL DEFAULT '{}',
+  sort_order       INTEGER     NOT NULL DEFAULT 0,
+  is_active        BOOLEAN     NOT NULL DEFAULT TRUE,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (listing_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_listing_room_types_listing ON listing_room_types(listing_id);
+
 -- ---------------------------------------------------------------------------
 -- Marketplace bookings (legacy `bookings` is untouched).
 -- ---------------------------------------------------------------------------
@@ -517,6 +554,7 @@ CREATE TABLE IF NOT EXISTS listing_bookings (
   code                  TEXT        NOT NULL UNIQUE,   -- short human code (display only)
   company_id            INTEGER     NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
   listing_id            INTEGER     NOT NULL REFERENCES adventure_listings(id) ON DELETE RESTRICT,
+  room_type_id          INTEGER     REFERENCES listing_room_types(id) ON DELETE RESTRICT,
   customer_id           INTEGER     REFERENCES customer_users(id) ON DELETE SET NULL,
   source                TEXT        NOT NULL DEFAULT 'online' CHECK (source IN ('online', 'walk_in')),
   status                TEXT        NOT NULL DEFAULT 'pending_payment'
@@ -528,7 +566,8 @@ CREATE TABLE IF NOT EXISTS listing_bookings (
   start_date            DATE        NOT NULL,
   end_date              DATE        NOT NULL,
   slot_time             TIME,
-  quantity              INTEGER     NOT NULL CHECK (quantity >= 1),   -- units (rentals) / persons (sessions)
+  quantity              INTEGER     NOT NULL CHECK (quantity >= 1),   -- units (rentals) / persons (sessions) / rooms (stays)
+  guests_count          INTEGER     CHECK (guests_count IS NULL OR guests_count >= 1),
   unit_price            INTEGER     NOT NULL,
   total_amount          INTEGER     NOT NULL,
   advance_amount        INTEGER     NOT NULL,
@@ -566,6 +605,7 @@ CREATE TABLE IF NOT EXISTS listing_bookings (
 -- Availability lookups scan only bookings that can still hold capacity.
 CREATE INDEX IF NOT EXISTS idx_listing_bookings_holding ON listing_bookings(listing_id, start_date, end_date)
   WHERE status IN ('pending_payment', 'payment_submitted', 'confirmed', 'picked_up', 'needs_reschedule');
+CREATE INDEX IF NOT EXISTS idx_listing_bookings_room_type ON listing_bookings(room_type_id, start_date, end_date) WHERE room_type_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_listing_bookings_company ON listing_bookings(company_id, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_listing_bookings_phone   ON listing_bookings(customer_phone, created_at DESC);
 -- One UTR can only back one live booking per operator.

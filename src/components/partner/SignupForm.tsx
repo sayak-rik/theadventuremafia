@@ -73,8 +73,14 @@ export function SignupForm({
   return (
     <form onSubmit={submit} className="space-y-6" noValidate>
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label={isDriver ? "Your name or business name" : "Business name"} htmlFor="businessName" error={fields.businessName} className="sm:col-span-2">
-          <Input id="businessName" name="businessName" required autoComplete="organization" placeholder={isDriver ? "e.g. Pemba's Taxi Service" : "e.g. Himal Bike Rentals"} aria-invalid={!!fields.businessName} />
+        <Field
+          label="Business name (optional)"
+          htmlFor="businessName"
+          hint="Leave this blank to list under your own name — handy if you're a single owner-operator with one vehicle and no registered business."
+          error={fields.businessName}
+          className="sm:col-span-2"
+        >
+          <Input id="businessName" name="businessName" autoComplete="organization" placeholder={isDriver ? "e.g. Pemba's Taxi Service" : "e.g. Himal Bike Rentals"} aria-invalid={!!fields.businessName} />
         </Field>
         <Field label="Your name" htmlFor="ownerName" error={fields.ownerName}>
           <Input id="ownerName" name="ownerName" required autoComplete="name" aria-invalid={!!fields.ownerName} />

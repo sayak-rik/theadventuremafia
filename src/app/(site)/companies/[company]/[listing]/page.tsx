@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Check, MapPin, MessageCircle, Phone, X } from "lucide-react";
 import { Gallery } from "@/components/marketplace/Gallery";
 import { BookingCard } from "@/components/marketplace/BookingCard";
+import { StayBookingCard } from "@/components/marketplace/StayBookingCard";
 import { BookingBar } from "@/components/marketplace/BookingBar";
 import { VerifiedBadge } from "@/components/marketplace/VerifiedBadge";
 import { ListingCard } from "@/components/marketplace/ListingCard";
@@ -26,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   if (!d) return { title: "Not found", robots: { index: false } };
   const url = `/companies/${d.companySlug}/${d.slug}`;
   const what = d.bookingModel === "rental_day" ? `${d.title} rental in ${d.regionName}` : `${d.title} in ${d.regionName}`;
-  const description = `${what} from ${formatINR(d.unitPrice)} ${d.bookingModel === "rental_day" ? "a day" : "a person"} with ${d.companyName}. Check live availability and pay a small advance straight to the operator.`;
+  const description = `${what} from ${formatINR(d.unitPrice)} ${d.bookingModel === "rental_day" ? "a day" : d.bookingModel === "stay" ? "a night" : "a person"} with ${d.companyName}. Check live availability and pay a small advance straight to the operator.`;
   return {
     title: what,
     description,
@@ -66,7 +67,8 @@ export default async function ListingPage({ params }: { params: Promise<Params> 
   const r = d.rental;
   const s = d.session;
   const icon = d.categorySlug === "bike-rental" ? "bike" : d.categorySlug === "scooty-rental" ? "scooter" : d.categorySlug === "rafting" ? "waves"
-    : d.categorySlug === "paragliding" ? "wind" : d.categorySlug === "guided-tours" ? "map" : d.categorySlug === "car-hire" ? "car" : "map";
+    : d.categorySlug === "paragliding" ? "wind" : d.categorySlug === "guided-tours" ? "map" : d.categorySlug === "car-hire" ? "car"
+    : d.categorySlug === "homestay" ? "bed" : d.categorySlug === "hotel" ? "hotel" : "map";
   const who = [s?.minWeightKg || s?.maxWeightKg ? `${s?.minWeightKg ?? 0}–${s?.maxWeightKg ?? "any"} kg` : null, d.minAge || s?.maxAge ? `ages ${d.minAge ?? 0}${s?.maxAge ? `–${s.maxAge}` : "+"}` : null,
     d.groupMax ? `up to ${d.groupMax} per booking` : null].filter(Boolean).join(", ");
 
@@ -98,6 +100,12 @@ export default async function ListingPage({ params }: { params: Promise<Params> 
                 securityDeposit={d.securityDeposit ?? 0} groupMin={d.groupMin} groupMax={d.groupMax} minAge={d.minAge} maxAge={s?.maxAge ?? null}
                 minWeightKg={s?.minWeightKg ?? null} maxWeightKg={s?.maxWeightKg ?? null} waiverRequired={s?.waiverRequired ?? false} today={todayIST()}
               />
+            ) : d.bookingModel === "stay" && d.stay && d.stay.roomTypes.length > 0 ? (
+              <StayBookingCard
+                listingId={d.id} title={d.title} advanceType={d.advanceType} advanceValue={d.advanceValue} minNights={d.stay.minNights}
+                roomTypes={d.stay.roomTypes.map((r) => ({ id: r.id, name: r.name, bedType: r.bedType, maxOccupancy: r.maxOccupancy, pricePerNight: r.pricePerNight, roomsTotal: r.roomsTotal }))}
+                today={todayIST()}
+              />
             ) : (
               // Dedicated booking widgets for tours/cars are coming soon — contact the operator directly for now.
               <div className="rounded-2xl border border-navy/10 bg-white p-5 shadow-sm">
@@ -113,7 +121,7 @@ export default async function ListingPage({ params }: { params: Promise<Params> 
 
           <div className="min-w-0 space-y-10 lg:col-start-1">
             <section aria-labelledby="about">
-              <h2 id="about" className="font-serif text-2xl font-bold text-navy">About this {isRental ? "rental" : "trip"}</h2>
+              <h2 id="about" className="font-serif text-2xl font-bold text-navy">About this {isRental ? "rental" : d.bookingModel === "stay" ? "place" : "trip"}</h2>
               <p className="mt-3 max-w-prose whitespace-pre-line leading-relaxed text-navy/85">{d.description}</p>
             </section>
 
@@ -180,6 +188,27 @@ export default async function ListingPage({ params }: { params: Promise<Params> 
                     <Row label="Luggage">{d.vehicle.luggageNote}</Row>
                   </>
                 )}
+                {d.stay && (
+                  <>
+                    <Row label="Address">{d.meetingPoint}</Row>
+                    <Row label="Check-in / check-out">{d.stay.checkInTime && d.stay.checkOutTime ? `${clock12(d.stay.checkInTime)} / ${clock12(d.stay.checkOutTime)}` : null}</Row>
+                    <Row label="Minimum stay">{`${d.stay.minNights} night${d.stay.minNights === 1 ? "" : "s"}`}</Row>
+                    <Row label="Meals">{d.stay.mealPlan === "none" ? "Room only" : d.stay.mealPlan === "breakfast" ? "Breakfast included" : d.stay.mealPlan === "breakfast_dinner" ? "Breakfast and dinner included" : "All meals included"}</Row>
+                    <Row label="Extra person">{d.stay.extraPersonCharge ? `${formatINR(d.stay.extraPersonCharge)} per night` : null}</Row>
+                    <Row label="Pets">{d.stay.petFriendly ? "Allowed" : null}</Row>
+                    <Row label="Parking">{d.stay.parkingAvailable ? "Available" : null}</Row>
+                    <Row label="Amenities">{d.stay.amenities.length ? d.stay.amenities.join(", ") : null}</Row>
+                    <Row label="Room types">
+                      <ul className="space-y-1.5">
+                        {d.stay.roomTypes.map((r) => (
+                          <li key={r.name} className="tabular-nums">
+                            <span className="font-semibold">{r.name}</span>{r.bedType ? `, ${r.bedType}` : ""} — {formatINR(r.pricePerNight)}/night, sleeps {r.maxOccupancy}
+                          </li>
+                        ))}
+                      </ul>
+                    </Row>
+                  </>
+                )}
               </dl>
               {d.safetyNotes && <p className="mt-4 max-w-prose whitespace-pre-line text-[15px] leading-relaxed text-navy/80"><strong className="text-navy">Safety: </strong>{d.safetyNotes}</p>}
             </section>
@@ -213,7 +242,7 @@ export default async function ListingPage({ params }: { params: Promise<Params> 
           </div>
         </div>
       </div>
-      <BookingBar price={d.unitPrice} unit={isRental ? "a day" : d.bookingModel === "route_trip" ? "a vehicle" : "a person"} />
+      <BookingBar price={d.unitPrice} unit={isRental ? "a day" : d.bookingModel === "route_trip" ? "a vehicle" : d.bookingModel === "stay" ? "a night" : "a person"} />
     </>
   );
 }

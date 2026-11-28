@@ -1,15 +1,16 @@
 import Link from "next/link";
-import { Bike, Car, Map, Waves, Wind } from "lucide-react";
+import { Bed, Bike, Car, Hotel, Map, Waves, Wind } from "lucide-react";
 import { ListingForm } from "@/components/dashboard/ListingForm";
 import { VehicleListingForm } from "@/components/dashboard/VehicleListingForm";
+import { StayListingForm } from "@/components/dashboard/StayListingForm";
 import { requireOperatorPage } from "@/lib/operator-auth";
 import { getLaunchCategories, getRegions, getRouteCatalog } from "@/lib/taxonomy";
 
 export const metadata = { title: "Add a listing" };
 
-const ICONS: Record<string, typeof Bike> = { bike: Bike, scooter: Bike, waves: Waves, wind: Wind, map: Map, car: Car };
+const ICONS: Record<string, typeof Bike> = { bike: Bike, scooter: Bike, waves: Waves, wind: Wind, map: Map, car: Car, bed: Bed, hotel: Hotel };
 // Multi-day itinerary editor for tours isn't built yet — everything else is.
-const EDITOR_READY = new Set(["rental_day", "session", "route_trip"]);
+const EDITOR_READY = new Set(["rental_day", "session", "route_trip", "stay"]);
 
 export default async function NewListingPage({ searchParams }: { searchParams: Promise<{ category?: string }> }) {
   await requireOperatorPage();
@@ -57,6 +58,8 @@ export default async function NewListingPage({ searchParams }: { searchParams: P
       </div>
       {chosen.bookingModel === "route_trip" ? (
         <VehicleListingForm mode="create" regions={regions} routes={await getRouteCatalog()} />
+      ) : chosen.bookingModel === "stay" ? (
+        <StayListingForm mode="create" categorySlug={chosen.slug as "homestay" | "hotel"} regions={regions} />
       ) : (
         <ListingForm mode="create" categorySlug={chosen.slug} kind={chosen.bookingModel === "rental_day" ? "rental_day" : "session"} regions={regions} />
       )}

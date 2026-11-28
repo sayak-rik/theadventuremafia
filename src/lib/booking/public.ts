@@ -1,7 +1,7 @@
 import { requirePool } from "../db";
 import { HttpError } from "../api";
-import { addDaysISO, nowISTParts, todayIST } from "../dates";
-import { getAvailability } from "./availability";
+import { addDaysISO, diffDaysISO, nowISTParts, todayIST } from "../dates";
+import { getAvailability, getRoomAvailability } from "./availability";
 import { BOOKING_HORIZON_DAYS, timeToMinutes } from "./time";
 
 export type PublicDay = { date: string; slots: { slotTime: string | null; available: number; capacity: number }[] };
@@ -22,6 +22,10 @@ export async function getPublicAvailability(listingId: number, from: string, to:
   );
   const l = meta.rows[0];
   if (!l) throw new HttpError(404, "That isn't available to book.");
+  // Stays are priced per room type over a date range, not a single calendar
+  // day — getAvailability's single-day capacity model doesn't apply. The
+  // stay booking widget checks a specific room type's nights directly.
+  if (l.booking_model === "stay") return [];
 
   const today = todayIST();
   const start = from < today ? today : from;
@@ -47,4 +51,29 @@ export async function getPublicAvailability(listingId: number, from: string, to:
     byDate.set(r.date, day);
   }
   return [...byDate.values()];
+}
+
+export type PublicRoomNight = { date: string; available: number; capacity: number };
+
+/** Night-by-night availability for one room type, over [checkIn, checkOut). Only live listings. */
+export async function getPublicRoomAvailability(listingId: number, roomTypeId: number, checkIn: string, checkOut: string): Promise<PublicRoomNight[]> {
+  const pool = requirePool();
+  const meta = await pool.query<{ ok: boolean }>(
+    `SELECT TRUE AS ok FROM adventure_listings l JOIN companies c ON c.id = l.company_id JOIN adventure_categories ac ON ac.id = l.category_id
+      WHERE l.id = $1 AND ac.booking_model = 'stay' AND l.status = 'published' AND c.status = 'approved'
+        AND EXISTS (SELECT 1 FROM listing_room_types rt WHERE rt.id = $2 AND rt.listing_id = $1 AND rt.is_active)`,
+    [listingId, roomTypeId],
+  );
+  if (!meta.rows[0]) throw new HttpError(404, "That isn't available to book.");
+
+  const today = todayIST();
+  const start = checkIn < today ? today : checkIn;
+  const horizon = addDaysISO(today, BOOKING_HORIZON_DAYS);
+  let end = checkOut > horizon ? horizon : checkOut;
+  const cap = addDaysISO(start, 61);
+  if (end > cap) end = cap;
+  if (diffDaysISO(start, end) < 1) return [];
+
+  const rows = await getRoomAvailability(pool, listingId, roomTypeId, start, end);
+  return rows.map((r) => ({ date: r.date, available: r.available, capacity: r.capacity }));
 }

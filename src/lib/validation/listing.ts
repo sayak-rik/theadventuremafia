@@ -140,11 +140,44 @@ export const vehicleListingSchema = base.extend({
   message: "Pick a standardized route, or set a custom origin and destination",
 });
 
-export const listingSchema = z.union([rentalListingSchema, sessionListingSchema, tourListingSchema, vehicleListingSchema]);
+export const roomTypeSchema = z.object({
+  name: z.string().trim().min(2, "Name this room type").max(60),
+  bedType: optionalText(60),
+  maxOccupancy: int(1, 20),
+  pricePerNight: int(1, 500_000),
+  roomsTotal: int(1, 100),
+  extraBedPrice: int(0, 50_000).nullable(),
+  sizeSqft: int(10, 20_000).nullable(),
+  amenities: textList,
+});
+
+export const stayListingSchema = base
+  .extend({
+    kind: z.literal("stay"),
+    categorySlug: z.enum(["homestay", "hotel"]),
+    starRating: int(1, 5).nullable(),
+    checkInTime: hhmm,
+    checkOutTime: hhmm,
+    minNights: int(1, 30),
+    mealPlan: z.enum(["none", "breakfast", "breakfast_dinner", "all_meals"]),
+    extraPersonCharge: int(0, 50_000).nullable(),
+    petFriendly: z.boolean(),
+    parkingAvailable: z.boolean(),
+    amenities: textList,
+    roomTypes: z.array(roomTypeSchema).min(1, "Add at least one room type").max(15),
+  })
+  .refine((v) => new Set(v.roomTypes.map((r) => r.name.trim().toLowerCase())).size === v.roomTypes.length, {
+    path: ["roomTypes"],
+    message: "Each room type needs a different name",
+  });
+
+export const listingSchema = z.union([rentalListingSchema, sessionListingSchema, tourListingSchema, vehicleListingSchema, stayListingSchema]);
 export type RentalListingInput = z.infer<typeof rentalListingSchema>;
 export type SessionListingInput = z.infer<typeof sessionListingSchema>;
 export type TourListingInput = z.infer<typeof tourListingSchema>;
 export type VehicleListingInput = z.infer<typeof vehicleListingSchema>;
-export type ListingInput = RentalListingInput | SessionListingInput | TourListingInput | VehicleListingInput;
+export type RoomTypeInput = z.infer<typeof roomTypeSchema>;
+export type StayListingInput = z.infer<typeof stayListingSchema>;
+export type ListingInput = RentalListingInput | SessionListingInput | TourListingInput | VehicleListingInput | StayListingInput;
 
 export { advanceFor } from "../booking/pricing";

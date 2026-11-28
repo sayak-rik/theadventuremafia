@@ -44,7 +44,8 @@ export function OperatorBookingItem({ b, companyName, canWork }: { b: OperatorBo
 
   const st = STATUS[b.status] ?? STATUS.pending_payment;
   const isSession = b.bookingModel === "session";
-  const when = `${shortDate(b.date)}${b.slotTime ? `, ${clock12(b.slotTime)}` : ""}`;
+  const isStay = b.bookingModel === "stay";
+  const when = isStay ? `${shortDate(b.date)} – ${shortDate(b.endDate)}` : `${shortDate(b.date)}${b.slotTime ? `, ${clock12(b.slotTime)}` : ""}`;
   const wa = whatsappLink(b.customerPhone, `Hi ${b.customerName}, this is ${companyName} about your booking ${b.code} for ${b.title} on ${shortDate(b.date)}`);
 
   async function act(body: Record<string, unknown>) {
@@ -82,7 +83,7 @@ export function OperatorBookingItem({ b, companyName, canWork }: { b: OperatorBo
       </div>
 
       <p className="mt-2 text-lg font-semibold text-navy">{b.customerName}</p>
-      <p className="text-[15px] text-navy/85">{b.quantity} {isSession ? (b.quantity === 1 ? "person" : "people") : "×"} {b.title}</p>
+      <p className="text-[15px] text-navy/85">{b.quantity} {isSession ? (b.quantity === 1 ? "person" : "people") : isStay ? (b.quantity === 1 ? "room ×" : "rooms ×") : "×"} {b.title}</p>
       <p className="text-[15px] font-medium text-navy">{when}</p>
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -119,8 +120,8 @@ export function OperatorBookingItem({ b, companyName, canWork }: { b: OperatorBo
       {canWork && (
         <div className="mt-4 flex flex-wrap gap-2">
           {b.status === "payment_submitted" && <Button onClick={() => open("confirm")}>Check payment</Button>}
-          {b.status === "confirmed" && !isSession && <Button onClick={() => open("pickup")}>Hand over vehicle</Button>}
-          {b.status === "confirmed" && isSession && <Button onClick={() => act({ action: "complete" })} disabled={busy}>Mark completed</Button>}
+          {b.status === "confirmed" && !isSession && !isStay && <Button onClick={() => open("pickup")}>Hand over vehicle</Button>}
+          {b.status === "confirmed" && (isSession || isStay) && <Button onClick={() => act({ action: "complete" })} disabled={busy}>Mark completed</Button>}
           {b.status === "confirmed" && <Button variant="outline" onClick={() => act({ action: "no_show" })} disabled={busy}>No-show</Button>}
           {b.status === "picked_up" && <Button onClick={() => open("return")}>Mark returned</Button>}
           {["payment_submitted", "confirmed", "needs_reschedule"].includes(b.status) && <Button variant="outline" onClick={() => { setMoveDate(""); setMoveSlots([]); open("move"); }}>Move to another day</Button>}

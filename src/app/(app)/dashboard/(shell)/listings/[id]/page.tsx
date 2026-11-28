@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ListingForm } from "@/components/dashboard/ListingForm";
 import { VehicleListingForm } from "@/components/dashboard/VehicleListingForm";
+import { StayListingForm } from "@/components/dashboard/StayListingForm";
 import { ImageManager } from "@/components/dashboard/ImageManager";
 import { SubmitPanel } from "@/components/dashboard/SubmitPanel";
 import { BlackoutManager } from "@/components/dashboard/BlackoutManager";
@@ -72,6 +73,8 @@ export default async function EditListingPage({ params, searchParams }: { params
           <ListingForm mode="edit" listingId={detail.id} initial={detail.form} categorySlug={detail.form.categorySlug} kind={detail.form.kind} regions={regions} />
         ) : detail.form.kind === "route_trip" ? (
           <VehicleListingForm mode="edit" listingId={detail.id} initial={detail.form} regions={regions} routes={await getRouteCatalog()} />
+        ) : detail.form.kind === "stay" ? (
+          <StayListingForm mode="edit" listingId={detail.id} initial={detail.form} categorySlug={detail.form.categorySlug} regions={regions} />
         ) : (
           <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-navy">Editing for this listing type is coming soon — contact us if you need changes in the meantime.</p>
         )}

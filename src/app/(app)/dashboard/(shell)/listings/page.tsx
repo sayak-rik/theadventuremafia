@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bike, Plus, Waves, Wind } from "lucide-react";
+import { Bed, Bike, Hotel, Plus, Waves, Wind } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusDot, LISTING_STATUS } from "@/components/ui/status";
 import { ListingRowActions } from "@/components/dashboard/ListingRowActions";
@@ -10,7 +10,7 @@ import { formatINR } from "@/lib/pricing";
 
 export const metadata = { title: "Listings" };
 
-const ICONS: Record<string, typeof Bike> = { bike: Bike, scooter: Bike, waves: Waves, wind: Wind };
+const ICONS: Record<string, typeof Bike> = { bike: Bike, scooter: Bike, waves: Waves, wind: Wind, bed: Bed, hotel: Hotel };
 
 export default async function ListingsPage() {
   const session = await requireOperatorPage();
@@ -51,6 +51,8 @@ export default async function ListingsPage() {
             const facts =
               l.bookingModel === "rental_day"
                 ? `${l.unitsTotal ?? 0} ${l.unitsTotal === 1 ? "vehicle" : "vehicles"} · ${l.unitPrice ? formatINR(l.unitPrice) : "—"} a day`
+                : l.bookingModel === "stay"
+                ? `${l.roomTypeCount} room ${l.roomTypeCount === 1 ? "type" : "types"} · from ${l.unitPrice ? formatINR(l.unitPrice) : "—"} a night`
                 : `${l.slotCount} ${l.slotCount === 1 ? "time slot" : "time slots"} · ${l.unitPrice ? formatINR(l.unitPrice) : "—"} a person`;
             return (
               <li key={l.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-5">

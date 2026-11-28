@@ -3,8 +3,8 @@ import { requirePool, withTx } from "../db";
 import { HttpError } from "../api";
 import { todayIST } from "../dates";
 import { slugify } from "../operators/service";
-import { peakFutureHeld, slotHasFutureBookings } from "../booking/availability";
-import type { ListingInput, RentalListingInput, SessionListingInput, TourListingInput, VehicleListingInput } from "../validation/listing";
+import { peakFutureHeld, peakRoomFutureHeld, slotHasFutureBookings } from "../booking/availability";
+import type { ListingInput, RentalListingInput, RoomTypeInput, SessionListingInput, StayListingInput, TourListingInput, VehicleListingInput } from "../validation/listing";
 
 async function regionIdForSlug(client: PoolClient, slug: string | null | undefined): Promise<number | null> {
   if (!slug) return null;
@@ -52,6 +52,42 @@ async function syncSlotTemplates(
   }
 }
 
+/**
+ * Sync a stay listing's room types against what's already saved. Identified
+ * by name within the listing (the room types' natural key, like slot_time
+ * for a slot template). Never shrinks or removes a room type that an
+ * upcoming booking already holds.
+ */
+async function syncRoomTypes(client: PoolClient, listingId: number, roomTypes: RoomTypeInput[], today: string) {
+  const existing = await client.query<{ id: number; name: string; rooms_total: number }>(
+    `SELECT id, name, rooms_total FROM listing_room_types WHERE listing_id = $1`,
+    [listingId],
+  );
+  const wanted = new Map(roomTypes.map((r) => [r.name.trim(), r]));
+  for (const e of existing.rows) {
+    const w = wanted.get(e.name);
+    if (!w) {
+      const peak = await peakRoomFutureHeld(client, e.id, today);
+      if (peak > 0) throw new HttpError(409, `"${e.name}" has upcoming bookings, so it can't be removed. Block dates instead, or move those bookings first.`);
+      await client.query(`DELETE FROM listing_room_types WHERE id = $1`, [e.id]);
+    } else if (w.roomsTotal < e.rooms_total) {
+      const peak = await peakRoomFutureHeld(client, e.id, today);
+      if (w.roomsTotal < peak) throw new HttpError(409, `"${e.name}" already has ${peak} rooms booked on an upcoming night, so you can't go below ${peak}.`);
+    }
+  }
+  for (let i = 0; i < roomTypes.length; i++) {
+    const r = roomTypes[i];
+    await client.query(
+      `INSERT INTO listing_room_types (listing_id, name, bed_type, max_occupancy, price_per_night, rooms_total, extra_bed_price, size_sqft, amenities, sort_order, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE)
+       ON CONFLICT (listing_id, name) DO UPDATE SET bed_type = EXCLUDED.bed_type, max_occupancy = EXCLUDED.max_occupancy,
+          price_per_night = EXCLUDED.price_per_night, rooms_total = EXCLUDED.rooms_total, extra_bed_price = EXCLUDED.extra_bed_price,
+          size_sqft = EXCLUDED.size_sqft, amenities = EXCLUDED.amenities, sort_order = EXCLUDED.sort_order, is_active = TRUE`,
+      [listingId, r.name.trim(), r.bedType ?? null, r.maxOccupancy, r.pricePerNight, r.roomsTotal, r.extraBedPrice, r.sizeSqft, r.amenities, i],
+    );
+  }
+}
+
 export const MAX_IMAGES_PER_LISTING = 8;
 
 export type ListingStatus = "draft" | "pending_review" | "published" | "changes_requested" | "rejected" | "deactivated";
@@ -65,10 +101,11 @@ export type ListingSummary = {
   unitPrice: number | null;
   categorySlug: string;
   categoryName: string;
-  bookingModel: "rental_day" | "session" | "departure" | "route_trip" | "enquiry";
+  bookingModel: "rental_day" | "session" | "departure" | "route_trip" | "stay" | "enquiry";
   regionName: string;
   unitsTotal: number | null;
   makeModel: string | null;
+  roomTypeCount: number;
   cover: string | null;
   imageCount: number;
   slotCount: number;
@@ -85,7 +122,7 @@ export type ListingDetail = {
   slug: string;
   status: ListingStatus;
   moderationNote: string | null;
-  bookingModel: "rental_day" | "session" | "departure" | "route_trip";
+  bookingModel: "rental_day" | "session" | "departure" | "route_trip" | "stay";
   images: ListingImage[];
   /** Shaped like the editor form / listingSchema input. */
   form: ListingInput;
@@ -131,6 +168,7 @@ export function forCompany(companyId: number) {
         `SELECT l.id, l.slug, l.title, l.status, l.unit_price, l.moderation_note, l.updated_at,
                 ac.slug AS category_slug, ac.name AS category_name, ac.booking_model, r.name AS region_name,
                 COALESCE(rd.units_total, vd.units_total) AS units_total, rd.make_model,
+                (SELECT count(*) FROM listing_room_types rt WHERE rt.listing_id = l.id)::int AS room_type_count,
                 (SELECT i.thumb_url FROM listing_images i WHERE i.listing_id = l.id ORDER BY i.sort_order, i.id LIMIT 1) AS cover,
                 (SELECT count(*) FROM listing_images i WHERE i.listing_id = l.id)::int AS image_count,
                 (SELECT count(*) FROM listing_slot_templates t WHERE t.listing_id = l.id AND t.is_active)::int AS slot_count
@@ -146,7 +184,7 @@ export function forCompany(companyId: number) {
       return res.rows.map((r) => ({
         id: r.id, slug: r.slug, title: r.title, status: r.status, moderationNote: r.moderation_note,
         unitPrice: r.unit_price, categorySlug: r.category_slug, categoryName: r.category_name, bookingModel: r.booking_model,
-        regionName: r.region_name, unitsTotal: r.units_total, makeModel: r.make_model, cover: r.cover,
+        regionName: r.region_name, unitsTotal: r.units_total, makeModel: r.make_model, roomTypeCount: r.room_type_count, cover: r.cover,
         imageCount: r.image_count, slotCount: r.slot_count, updatedAt: new Date(r.updated_at).toISOString(),
       }));
     },
@@ -162,7 +200,9 @@ export function forCompany(companyId: number) {
                 td.transport_included, td.max_altitude_m, td.docs_required AS tour_docs_required,
                 vd.vehicle_type, vd.seats, vd.ac AS vehicle_ac, vd.luggage_note, vd.units_total AS vehicle_units_total, vd.one_way,
                 vd.pickup_time AS vehicle_pickup_time, vd.route_catalog_id, origin_r.slug AS origin_region_slug,
-                dest_r.slug AS destination_region_slug, vd.registration_number, vd.rc_expiry
+                dest_r.slug AS destination_region_slug, vd.registration_number, vd.rc_expiry,
+                std.star_rating, std.check_in_time, std.check_out_time, std.min_nights, std.meal_plan AS stay_meal_plan, std.extra_person_charge,
+                std.pet_friendly, std.parking_available, std.amenities AS stay_amenities
            FROM adventure_listings l
            JOIN adventure_categories ac ON ac.id = l.category_id
            JOIN regions r ON r.id = l.region_id
@@ -173,15 +213,17 @@ export function forCompany(companyId: number) {
            LEFT JOIN listing_vehicle_details vd ON vd.listing_id = l.id
            LEFT JOIN regions origin_r ON origin_r.id = vd.origin_region_id
            LEFT JOIN regions dest_r ON dest_r.id = vd.destination_region_id
+           LEFT JOIN listing_stay_details std ON std.listing_id = l.id
           WHERE l.id = $1 AND l.company_id = $2`,
         [listingId, companyId],
       );
       const l = res.rows[0];
       if (!l) throw new HttpError(404, "Listing not found.");
 
-      const [imgs, slots] = await Promise.all([
+      const [imgs, slots, roomTypes] = await Promise.all([
         pool().query(`SELECT id, url, thumb_url, width, height, sort_order, media_type, duration_seconds, poster_url FROM listing_images WHERE listing_id = $1 ORDER BY sort_order, id`, [listingId]),
         pool().query(`SELECT slot_time, capacity, days_of_week, valid_from, valid_to FROM listing_slot_templates WHERE listing_id = $1 AND is_active ORDER BY slot_time`, [listingId]),
+        pool().query(`SELECT name, bed_type, max_occupancy, price_per_night, rooms_total, extra_bed_price, size_sqft, amenities FROM listing_room_types WHERE listing_id = $1 ORDER BY sort_order, id`, [listingId]),
       ]);
 
       const common = {
@@ -228,7 +270,7 @@ export function forCompany(companyId: number) {
           mealPlan: l.meal_plan ?? undefined, transportIncluded: l.transport_included ?? true,
           maxAltitudeM: l.max_altitude_m, docsRequired: l.tour_docs_required ?? [], slots: slotForms,
         };
-      } else {
+      } else if (l.booking_model === "route_trip") {
         form = {
           ...common, kind: "route_trip", categorySlug: l.category_slug,
           vehicleType: l.vehicle_type ?? "sedan", seats: l.seats ?? 4, ac: l.vehicle_ac ?? true,
@@ -236,6 +278,17 @@ export function forCompany(companyId: number) {
           pickupTime: toHHMM(l.vehicle_pickup_time), routeCatalogId: l.route_catalog_id,
           originRegionSlug: l.origin_region_slug ?? null, destinationRegionSlug: l.destination_region_slug ?? null,
           registrationNumber: l.registration_number ?? undefined, rcExpiry: l.rc_expiry ? new Date(l.rc_expiry).toISOString().slice(0, 10) : null,
+        };
+      } else {
+        form = {
+          ...common, kind: "stay", categorySlug: l.category_slug,
+          starRating: l.star_rating, checkInTime: toHHMM(l.check_in_time) ?? "12:00", checkOutTime: toHHMM(l.check_out_time) ?? "11:00",
+          minNights: l.min_nights ?? 1, mealPlan: l.stay_meal_plan ?? "none", extraPersonCharge: l.extra_person_charge,
+          petFriendly: l.pet_friendly ?? false, parkingAvailable: l.parking_available ?? false, amenities: l.stay_amenities ?? [],
+          roomTypes: roomTypes.rows.map((r) => ({
+            name: r.name, bedType: r.bed_type ?? "", maxOccupancy: r.max_occupancy, pricePerNight: r.price_per_night,
+            roomsTotal: r.rooms_total, extraBedPrice: r.extra_bed_price, sizeSqft: r.size_sqft, amenities: r.amenities ?? [],
+          })),
         };
       }
 
@@ -267,6 +320,7 @@ export function forCompany(companyId: number) {
         const session = input.kind === "session" ? (input as SessionListingInput) : null;
         const tour = input.kind === "departure" ? (input as TourListingInput) : null;
         const vehicle = input.kind === "route_trip" ? (input as VehicleListingInput) : null;
+        const stay = input.kind === "stay" ? (input as StayListingInput) : null;
 
         const difficulty = session?.difficulty ?? tour?.difficulty ?? null;
         const groupMin = session?.groupMin ?? tour?.groupMin ?? null;
@@ -274,8 +328,8 @@ export function forCompany(companyId: number) {
         const minAge = session?.minAge ?? tour?.minAge ?? null;
         const weatherDependent = session?.weatherDependent ?? tour?.weatherDependent ?? false;
         const season = session?.season ?? tour?.season ?? null;
-        const pricingType = rental ? "per_unit_day" : vehicle ? "per_vehicle" : "per_person";
-        const availabilityType = rental || vehicle ? "open" : "scheduled";
+        const pricingType = rental ? "per_unit_day" : vehicle ? "per_vehicle" : stay ? "per_night" : "per_person";
+        const availabilityType = rental || vehicle || stay ? "open" : "scheduled";
 
         let id: number;
         let slug: string;
@@ -407,6 +461,21 @@ export function forCompany(companyId: number) {
               vehicle.pickupTime, vehicle.routeCatalogId, originRegionId, destinationRegionId,
               vehicle.registrationNumber ?? null, vehicle.rcExpiry],
           );
+        }
+
+        if (stay) {
+          await client.query(
+            `INSERT INTO listing_stay_details (listing_id, star_rating, check_in_time, check_out_time, min_nights, meal_plan,
+                extra_person_charge, pet_friendly, parking_available, amenities)
+             VALUES ($1,$2,$3::time,$4::time,$5,$6,$7,$8,$9,$10)
+             ON CONFLICT (listing_id) DO UPDATE SET star_rating = EXCLUDED.star_rating, check_in_time = EXCLUDED.check_in_time,
+                check_out_time = EXCLUDED.check_out_time, min_nights = EXCLUDED.min_nights, meal_plan = EXCLUDED.meal_plan,
+                extra_person_charge = EXCLUDED.extra_person_charge, pet_friendly = EXCLUDED.pet_friendly,
+                parking_available = EXCLUDED.parking_available, amenities = EXCLUDED.amenities`,
+            [id, stay.starRating, stay.checkInTime, stay.checkOutTime, stay.minNights, stay.mealPlan,
+              stay.extraPersonCharge, stay.petFriendly, stay.parkingAvailable, stay.amenities],
+          );
+          await syncRoomTypes(client, id, stay.roomTypes, today);
         }
         return { id, slug };
       });
