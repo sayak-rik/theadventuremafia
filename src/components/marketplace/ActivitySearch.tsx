@@ -30,9 +30,12 @@ export function ActivitySearch({ today }: { today: string }) {
       <div role="group" aria-label="What do you want to do?" className="grid grid-cols-5 gap-1.5 rounded-xl bg-navy/[0.05] p-1.5">
         {TABS.map((t) => (
           <button key={t.slug} type="button" aria-pressed={tab.slug === t.slug} onClick={() => setTab(t)}
-            className={cn("flex h-14 flex-col items-center justify-center gap-1 rounded-lg text-[13px] font-semibold transition sm:h-12 sm:flex-row sm:gap-2 sm:text-sm",
+            className={cn("flex h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-[12px] font-semibold leading-tight transition sm:h-12 sm:flex-row sm:gap-2 sm:text-sm",
               tab.slug === t.slug ? "bg-navy text-cream shadow-sm" : "text-navy/70 hover:bg-white")}>
-            <CategoryIcon icon={t.icon} className="h-5 w-5" /> {t.label}
+            <CategoryIcon icon={t.icon} className="h-5 w-5 shrink-0" />
+            {/* A deterministic break point beats relying on the browser's own line-wrap heuristics,
+                which behaved inconsistently across widths for this one long, unbroken label. */}
+            <span className="text-center break-words">{t.label === "Paragliding" ? <>Para<wbr />gliding</> : t.label}</span>
           </button>
         ))}
       </div>
