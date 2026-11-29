@@ -9,7 +9,7 @@ const field =
 
 type Me = { email: string; referralCode: string; advCash: number; referralEarned: number };
 
-export function RewardsPanel() {
+export function RewardsPanel({ initialStage = "signup" }: { initialStage?: "signup" | "signin" }) {
   const [stage, setStage] = useState<"loading" | "signup" | "otp" | "setpassword" | "signin" | "done">("loading");
   const [form, setForm] = useState({ email: "", phone: "", name: "" });
   const [otp, setOtp] = useState("");
@@ -24,10 +24,10 @@ export function RewardsPanel() {
     fetch("/api/rewards/me")
       .then((r) => r.json())
       .then((d) => {
-        if (d.user) { setMe(d.user); setStage("done"); } else setStage("signup");
+        if (d.user) { setMe(d.user); setStage("done"); } else setStage(initialStage);
       })
-      .catch(() => setStage("signup"));
-  }, []);
+      .catch(() => setStage(initialStage));
+  }, [initialStage]);
 
   async function submitSignup(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError("");

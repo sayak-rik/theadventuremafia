@@ -31,12 +31,16 @@ export const SITE = {
 } as const;
 
 export const NAV_LINKS = [
+  // First 4 are mirrored in the mobile bottom tab bar (SiteTabBar) — keep the
+  // highest-intent, most-used categories there; newer categories go after.
   { href: "/adventures/guided-tours", label: "Tours", icon: "map" },
   { href: "/adventures/car-hire", label: "Cars", icon: "car" },
   { href: "/adventures/bike-rental", label: "Bikes", icon: "bike" },
   { href: "/adventures/scooty-rental", label: "Scooties", icon: "scooter" },
   { href: "/adventures/rafting", label: "Rafting", icon: "waves" },
   { href: "/adventures/paragliding", label: "Paragliding", icon: "wind" },
+  { href: "/adventures/homestay", label: "Homestays", icon: "bed" },
+  { href: "/adventures/hotel", label: "Hotels", icon: "hotel" },
 ] as const;
 
 export const FOOTER_GROUPS = [
@@ -44,6 +48,8 @@ export const FOOTER_GROUPS = [
     title: "Book",
     links: [
       { href: "/adventures/guided-tours", label: "Guided tours" },
+      { href: "/adventures/homestay", label: "Homestays" },
+      { href: "/adventures/hotel", label: "Hotels" },
       { href: "/adventures/car-hire", label: "Car hire" },
       { href: "/adventures/bike-rental", label: "Bike rentals" },
       { href: "/adventures/scooty-rental", label: "Scooty rentals" },
